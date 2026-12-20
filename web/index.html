@@ -1353,7 +1353,10 @@ if (!store.get("langSet", false)) { $("#langPick").hidden = false; setTimeout(()
 function qadaOpen() { qadaBack = document.activeElement; newQadaSeen(); qadaRender(); $("#qada").hidden = false; $("#qada").scrollTop = 0; $("#qadaX").focus(); if (qdGet() && store.get("qadaRead", false)) spotAuto("qdtrack"); }
 function newQadaSeen() { store.set("newQada", 1); $("#newQada").hidden = true; }
 if (FRESH) { store.set("newQada", 1); store.set("newQuiz", 1); }
-$("#newQada").hidden = !!store.get("newQada", 0);
+// كروت "جديد" بتظهر أول مرة يفتح فيها التطبيق بس: بنعلّم عليها إنها اتشافت على طول، فلو مقفلهاش مش هتفضل قدامه كل مرة
+const NEW_QADA_SHOW = !store.get("newQada", 0), NEW_QUIZ_SHOW = !store.get("newQuiz", 0);
+store.set("newQada", 1); store.set("newQuiz", 1);
+$("#newQada").hidden = !NEW_QADA_SHOW;
 $("#newQadaGo").addEventListener("click", () => qadaOpen());
 $("#newQadaX").addEventListener("click", () => { newQadaSeen(); toast("تلاقيها في صفحة الصلاة"); });
 function qadaClose() { $("#qada").hidden = true; if (qadaBack && qadaBack.focus) qadaBack.focus(); }
@@ -1926,7 +1929,7 @@ function qzHomeCard() {
 }
 $("#quizCard").addEventListener("click", quizOpen);
 $("#quizX").addEventListener("click", quizClose);
-$("#newQuiz").hidden = !!store.get("newQuiz", 0);
+$("#newQuiz").hidden = !NEW_QUIZ_SHOW;
 $("#newQuizGo").addEventListener("click", quizOpen);
 $("#newQuizX").addEventListener("click", () => { store.set("newQuiz", 1); $("#newQuiz").hidden = true; });
 qzHomeCard();

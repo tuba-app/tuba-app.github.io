@@ -879,6 +879,7 @@ const EN_RX = [
  [`^المصحف كله بصوت ${N} حوالي ٦٠٠ ميجا أو أكتر، أو نزّل سورة سورة من زرار ⬇ في المصحف$`, (a) => `The whole Quran in the voice of ${tN(a)} is about 600 MB or more, or download surah by surah with the ⬇ button in the Mushaf`],
  [`^مقدرناش نشغّل ${N} دلوقتي، جرّب قارئ تاني$`, (a) => `Couldn't play ${tN(a)} right now, try another reciter`],
  [`^موقعك الحالي \\((.*)\\)$`, (a) => `Your current location (${a})`],
+ [`^موقعك الحالي: (.*)$`, (a) => `Your current location: ${a}`],
  [`^هيتنزّل بعد ما تلاوة ${N} تخلص$`, (a) => `Will download after ${tN(a)}'s recitation finishes`],
  [`^${N} — ${N} — youtu\\.be/(.*)$`, null],
  [`^القارئ: ${N}$`, (a) => `Reciter: ${tN(a)}`],
@@ -2718,18 +2719,42 @@ setInterval(tick, 1000);
 // الموقع بيتحدّث لوحده كل ما التطبيق يتفتح أو يرجع للشاشة، ولو الموبايل اتنقل أكتر من ~٥ كم المواقيت بتتظبط
 function kmBetween(a, b) { const R = 6371, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lng - a.lng) * r; const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
 let locBusy = false;
+// اسم المنطقة (زي "التجمع الخامس") بدل الأرقام: من خدمة BigDataCloud المجانية، ولو مفيش نت بتفضل الأرقام
+const coordsName = (la, lo) => `موقعك الحالي (${la.toFixed(2)}, ${lo.toFixed(2)})`;
+async function areaName(la, lo) {
+  try {
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${la}&longitude=${lo}&localityLanguage=${EN_ON ? "en" : "ar"}`, { cache: "no-store" });
+    if (!r.ok) return null; const d = await r.json();
+    // الحي (زي "التجمع الخامس") بييجي من غير وصف في localityInfo.informative، وبعده المدينة. الأسماء اللي مش بلغة التطبيق بنسيبها
+    const ok = (t) => t && (EN_ON ? !/[\u0600-\u06FF]/.test(t) : /[\u0600-\u06FF]/.test(t)) && !/^\d+$/.test(t);
+    // الحي بس، مش مناطق كبيرة زي "دلتا النيل": ترتيبه لازم يكون بعد آخر تقسيم إداري
+    const li = d.localityInfo || {}, maxAdm = Math.max(0, ...(li.administrative || []).map((x) => x.order || 0));
+    const hood = (li.informative || []).filter((x) => !x.description && ok(x.name) && (x.order || 0) >= maxAdm).map((x) => String(x.name).replace(/^(قسم|Qism)\s+/, "").trim());
+    const parts = []; for (const x of [hood[hood.length - 1], d.locality, d.city]) { const t = String(x || "").trim(); if (ok(t) && !parts.some((q) => q.includes(t) || t.includes(q))) parts.push(t); }
+    // المحافظة مش بنكتبها: الخدمة ساعات بتغلط فيها (العبور مثلًا بتقول عليها الشرقية وهي تبع القليوبية)، ونستخدمها بس لو مفيش غيرها
+    if (!parts.length && ok(String(d.principalSubdivision || "").trim())) parts.push(String(d.principalSubdivision).trim());
+    return parts.slice(0, 2).join(EN_ON ? ", " : "، ") || null;
+  } catch (e) { return null; }
+}
+async function nameLoc() {
+  if (!loc || !String(loc.name || "").startsWith("موقعك الحالي (") || !navigator.onLine) return;
+  const at = { lat: loc.lat, lng: loc.lng }, n = await areaName(at.lat, at.lng);
+  if (!n || loc.lat !== at.lat || loc.lng !== at.lng) return;
+  loc.name = `موقعك الحالي: ${n}`; store.set("loc", loc); renderPrayer();
+}
 function locUpdate(manual) {
   if (!navigator.geolocation || locBusy) { if (manual && !navigator.geolocation) toast("الموبايل ده مش بيدعم تحديد الموقع"); return; }
   locBusy = true; if (manual) toast("بنحدد موقعك…");
   navigator.geolocation.getCurrentPosition((p) => {
     locBusy = false; store.set("locAuto", true);
-    const nl = { lat: p.coords.latitude, lng: p.coords.longitude, name: `موقعك الحالي (${p.coords.latitude.toFixed(2)}, ${p.coords.longitude.toFixed(2)})` };
-    const moved = !store.get("loc", null) || kmBetween(loc, nl) > 5;
-    if (!moved && !manual) return;
+    const nl = { lat: p.coords.latitude, lng: p.coords.longitude, name: coordsName(p.coords.latitude, p.coords.longitude) };
+    const moved = !store.get("loc", null) || kmBetween(loc, nl) > 2;
+    if (!moved && !manual) { nameLoc(); return; }
     loc = nl; store.set("loc", loc); renderPrayer(); scheduleAdhan(true); scheduleDesktop();
     if (typeof scheduleExtra === "function") scheduleExtra();
+    nameLoc();
     toast(manual ? "تمام، المواقيت اتظبطت على موقعك" : "مكانك اتغيّر، المواقيت اتظبطت عليه");
-  }, () => { locBusy = false; if (!manual) store.set("locAsked", true); if (manual) toast("مقدرناش نحدد موقعك، اسمح للتطبيق بالموقع وجرب تاني"); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: manual ? 0 : 6e5 });
+  }, () => { locBusy = false; if (!manual) store.set("locAsked", true); if (manual) toast("مقدرناش نحدد موقعك، اسمح للتطبيق بالموقع وجرب تاني"); }, { enableHighAccuracy: !!manual, timeout: 15000, maximumAge: manual ? 0 : 6e4 });
 }
 $("#locBtn").addEventListener("click", () => locUpdate(true));
 // أول مرة: لو لسه على القاهرة الافتراضي نطلب الموقع. بعد كده بيتحدّث في الخلفية بس لو الإذن متاح
@@ -2737,6 +2762,7 @@ function locAutoCheck() {
   if (store.get("locAuto", false) || (!store.get("loc", null) && !store.get("locAsked", false))) locUpdate(false);
 }
 setTimeout(locAutoCheck, 1500);
+setInterval(() => { if (document.visibilityState === "visible") locAutoCheck(); }, 15 * 6e4);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") locAutoCheck(); });
 
 // ---------- تنبيه الأذان (نسخة الأندرويد) ----------
@@ -3669,7 +3695,7 @@ $("#tour").addEventListener("touchend", (e) => { if (tsX === null) return; const
 
 // ---------- التحديث: لو فيه نسخة أحدث على النت، نحفظها ونعرض زرار "حدّث" ----------
 // الموبايل على نت ضعيف بيفتح النسخة المحفوظة (الملف كبير)، فمن غير ده الناس كانت بتفضل على نسخة قديمة
-const BUILD = "20261220012135";
+const BUILD = "20261223152343";
 let updLast = 0;
 async function checkUpdate(auto) {
   if (Date.now() - updLast < 6e5 || !("caches" in window)) return; updLast = Date.now();

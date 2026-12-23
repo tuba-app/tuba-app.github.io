@@ -2727,8 +2727,12 @@ async function areaName(la, lo) {
     if (!r.ok) return null; const d = await r.json();
     // الحي (زي "التجمع الخامس") بييجي من غير وصف في localityInfo.informative، وبعده المدينة. الأسماء اللي مش بلغة التطبيق بنسيبها
     const ok = (t) => t && (EN_ON ? !/[\u0600-\u06FF]/.test(t) : /[\u0600-\u06FF]/.test(t)) && !/^\d+$/.test(t);
-    const hood = ((d.localityInfo && d.localityInfo.informative) || []).filter((x) => !x.description && ok(x.name)).map((x) => String(x.name).replace(/^(قسم|Qism)\s+/, "").trim());
-    const parts = []; for (const x of [hood[hood.length - 1], d.locality, d.city, d.principalSubdivision]) { const t = String(x || "").trim(); if (ok(t) && !parts.some((q) => q.includes(t) || t.includes(q))) parts.push(t); }
+    // الحي بس، مش مناطق كبيرة زي "دلتا النيل": ترتيبه لازم يكون بعد آخر تقسيم إداري
+    const li = d.localityInfo || {}, maxAdm = Math.max(0, ...(li.administrative || []).map((x) => x.order || 0));
+    const hood = (li.informative || []).filter((x) => !x.description && ok(x.name) && (x.order || 0) >= maxAdm).map((x) => String(x.name).replace(/^(قسم|Qism)\s+/, "").trim());
+    const parts = []; for (const x of [hood[hood.length - 1], d.locality, d.city]) { const t = String(x || "").trim(); if (ok(t) && !parts.some((q) => q.includes(t) || t.includes(q))) parts.push(t); }
+    // المحافظة مش بنكتبها: الخدمة ساعات بتغلط فيها (العبور مثلًا بتقول عليها الشرقية وهي تبع القليوبية)، ونستخدمها بس لو مفيش غيرها
+    if (!parts.length && ok(String(d.principalSubdivision || "").trim())) parts.push(String(d.principalSubdivision).trim());
     return parts.slice(0, 2).join(EN_ON ? ", " : "، ") || null;
   } catch (e) { return null; }
 }

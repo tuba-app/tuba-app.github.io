@@ -420,7 +420,7 @@ html[data-theme="dark"] .m-strip.sf{background:linear-gradient(to bottom,rgba(0,
   <header class="top">
     <h1 class="h1" id="quranTitle">القرآن الكريم</h1>
     <div style="display:flex;gap:8px">
-      <button class="icon-btn" id="qMode" aria-label="اعرض النص العادي" hidden><span style="font-size:15px;font-weight:600" id="qModeTxt">نص</span></button>
+      <button class="icon-btn" id="qMode" style="width:auto;min-width:44px;padding:0 12px" aria-label="اعرض النص العادي" hidden><span style="font-size:15px;font-weight:600" id="qModeTxt">نص</span></button>
       <button class="icon-btn" id="qBack" aria-label="رجوع لقايمة السور" hidden><svg class="i flipx" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
   </header>
@@ -3904,7 +3904,7 @@ $("#tour").addEventListener("touchend", (e) => { if (tsX === null) return; const
 
 // ---------- التحديث: لو فيه نسخة أحدث على النت، نحفظها ونعرض زرار "حدّث" ----------
 // الموبايل على نت ضعيف بيفتح النسخة المحفوظة (الملف كبير)، فمن غير ده الناس كانت بتفضل على نسخة قديمة
-const BUILD = "20261229160204";
+const BUILD = "20261229160308";
 let updLast = 0;
 async function checkUpdate(auto) {
   if (Date.now() - updLast < 6e5 || !("caches" in window)) return; updLast = Date.now();

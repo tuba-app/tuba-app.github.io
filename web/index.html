@@ -2108,7 +2108,7 @@ $("#mStage").addEventListener("click", (e) => { if (mDrag && mDrag.moved) return
   const w = e.target.closest(".m-w"); setSel(w ? +w.dataset.a : -1); });
 // السور اللي في الصفحة (زي آخر هود وأول يوسف)
 function pageSurahs(p) { const out = []; for (const l of MD.p[p - 1]) { const x = l[0] === "H" ? l[1] - 1 : l[1] && l[1].length ? ayahOf(l[1][0])[0] : -1; if (x >= 0 && !out.includes(x)) out.push(x); } return out; }
-function mPlaySurah(s) { setSel(-1); if (aOn) audioStop(); audioPlay(MBASE[s]); }
+function mPlaySurah(s) { setSel(-1); if (!aOn && aAsk && bgOn() && bgPos.s === s && bgPos.t > 10) return aAskShow({ s, t: bgPos.t }); if (aOn) audioStop(); audioPlay(MBASE[s]); }
 function mChooseSurah(list) {
   const o = document.createElement("div"); o.className = "m-pick";
   o.innerHTML = `<div class="box"><div class="small muted" style="margin-bottom:8px">تسمع أنهي سورة؟</div>${list.map((x) => `<button class="btn" data-s="${x}">سورة ${esc(QURAN[x][0])}</button>`).join("")}</div>`;
@@ -2437,7 +2437,7 @@ let aTok = 0, aLoad = 0, aT0 = 0;
 function aUi(st) { // "load" بيتجهّز، "on" شغال، "off" واقف
   const on = st !== "off", b = $("#mPlay"), ic = $("#mPlayIc"); aLoad = st === "load" ? Date.now() : 0; if (aLoad) aT0 = aLoad;
   b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-busy", String(st === "load")); b.setAttribute("aria-label", st === "load" ? "التلاوة بتتجهّز" : on ? "وقّف" : "اسمع");
-  ic.classList.toggle("spin", st === "load"); ic.innerHTML = st === "load" ? '<path d="M12 4a8 8 0 1 0 8 8"/>' : on ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>';
+  ic.classList.toggle("spin", st === "load"); if (on) aAsk = false; ic.innerHTML = st === "load" ? '<path d="M12 4a8 8 0 1 0 8 8"/>' : on ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>';
   if ("mediaSession" in navigator) try { navigator.mediaSession.playbackState = on ? "playing" : "paused"; } catch (e) {}
 }
 async function audioGo(g) {
@@ -2468,7 +2468,26 @@ function audioPlay(g) {
   aOn = true; aUi("load"); audioGo(g);
 }
 let aResume = -1; // آخر آية كانت بتتقري لما وقفت، عشان ▶ يكمّل منها
-function audioStop(soft) { // soft = الموبايل هو اللي وقّفه (مكالمة مثلًا)
+// التلاوة وقفت لوحدها (السماعة أو العربية اتفصلت) أو التطبيق اتقفل: لما يدوس ▶ نسأله يكمّل من آخر مرة ولا من الأول
+// (من زرار العربية أو السماعة بيكمّل على طول من غير سؤال، عشان وهو سايق)
+let aAsk = store.get("bgPos", null) !== null;
+const tTxt = (t) => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(t % 60).padStart(2, "0")}`; return EN_ON ? x : x.replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]); };
+function aLast() { // آخر مكان وقف عنده، لو هو في السورة أو الصفحة المفتوحة دلوقتي
+  const text = !$("#qRead").hidden, page = MD && !$("#mRead").hidden, here = (s) => text ? curSurah === s : page ? pageSurahs(mPage).includes(s) || pageSurah(mPage) === s : false;
+  if (bgOn()) return bgPos.s >= 0 && bgPos.t > 10 && here(bgPos.s) ? { s: bgPos.s, t: bgPos.t } : null;
+  if (aResume < 0) return null; const [s, a] = ayahOf(aResume); return a > 0 && (page ? MD.ap[aResume] === mPage : here(s)) ? { s, g: aResume, a } : null;
+}
+function aAskShow(x) {
+  document.querySelectorAll(".m-pick").forEach((e) => e.remove());
+  const o = document.createElement("div"), n = QURAN[x.s][0]; o.className = "m-pick"; o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", LW("تكمّل ولا تبدأ من الأول؟", "Continue or start over?"));
+  o.innerHTML = `<div class="box"><b style="margin-bottom:8px">${LW(`سورة ${esc(n)}: تكمّل ولا تبدأ من الأول؟`, `Surah ${esc(tN(n))}: continue or start over?`)}</b><button class="btn" data-k="go">${x.g != null ? LW(`كمّل من آية ${ar(x.a + 1)}`, `Continue from ayah ${x.a + 1}`) : LW(`كمّل من آخر مرة (${tTxt(x.t)})`, `Continue from last time (${tTxt(x.t)})`)}</button><button class="btn ghost" data-k="new">${LW("ابدأ من الأول", "Start over")}</button></div>`;
+  o.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b && e.target !== o) return; o.remove(); if (!b) return; aAsk = false;
+    if (b.dataset.k === "go") return x.g != null ? audioPlay(x.g) : bgPlay(x.s, x.t);
+    bgPos = { s: -1, t: 0 }; aResume = -1; if (x.g != null) audioPlay(MBASE[x.s]); else bgPlay(x.s, 0); });
+  document.body.appendChild(o);
+}
+function audioStop(soft) { // soft = الموبايل هو اللي وقّفه (مكالمة، أو السماعة/العربية اتفصلت)
+  if (aOn) aAsk = soft === true;
   aTok++; wakeOff(); keepOff(soft === true);
   if (aOn && aEl._bg && bgSur >= 0) { bgPos = { s: bgSur, t: aEl._at || 0 }; bgSave(); } // لو مكانش شغال، نسيب المكان المحفوظ زي ما هو
   if (aG >= 0) aResume = aG;
@@ -2478,6 +2497,7 @@ $("#mPlay").addEventListener("click", () => {
   if (aOn && aLoad && Date.now() - aLoad < 8000) { toast(LW("التلاوة بتتجهّز، ثواني وتبدأ…", "Getting the recitation ready, just a moment…")); return; } // دوسة زيادة وهي لسه بتتجهّز: منبدأش من الأول
   if (aOn && Date.now() - aT0 < 600) return; // دوستين بسرعة = دوسة واحدة
   if (aOn) return audioStop();
+  if (aAsk && mSel < 0) { const x = aLast(); if (x) return aAskShow(x); }
   if (mSel < 0 && MD && !$("#mRead").hidden) { const L = pageSurahs(mPage);
     if (L.length > 1) {
       if (bgOn() && bgPos.s >= 0 && bgPos.t > 1 && L.includes(bgPos.s)) return audioPlay(MBASE[bgPos.s]); // يكمّل السورة اللي كان بيسمعها من مكانها
@@ -2589,8 +2609,9 @@ function aContinue() {
 }
 function mediaDo(a, d) {
   if (a === "toggle") a = (mWho === "z" ? !zEl.paused : aOn) ? "pause" : "play";
-  if (mWho === "z") { if (a === "play") { if (zEl.paused && zEl.src) zEl.play().catch(() => {}); } else if (a === "pause" || a === "stop") zEl.pause(); else if (a === "prev") zEl.currentTime = 0; else if (a === "seek" && d && d.seekTime != null) zEl.currentTime = d.seekTime; return; }
-  if (a === "play") { if (!aOn) aContinue(); return; }
+  if (mWho === "z") { if (a === "play") { if (zEl.paused && zEl.src) zEl.play().catch(() => {}); } else if (a === "pause" || a === "stop" || a === "unplug") zEl.pause(); else if (a === "prev") zEl.currentTime = 0; else if (a === "seek" && d && d.seekTime != null) zEl.currentTime = d.seekTime; return; }
+  if (a === "unplug") { if (aOn) audioStop(true); return; } // السماعة أو العربية اتفصلت
+  if (a === "play") { document.querySelectorAll(".m-pick").forEach((e) => e.remove()); if (!aOn) aContinue(); return; }
   if (!aOn) return;
   if (a === "pause" || a === "stop") return audioStop();
   if (a === "next") { if (aEl._bg) { if (bgSur < 113) bgPlay(bgSur + 1); } else if (aG + 1 < 6236) audioGo(aG + 1); }
@@ -3883,7 +3904,7 @@ $("#tour").addEventListener("touchend", (e) => { if (tsX === null) return; const
 
 // ---------- التحديث: لو فيه نسخة أحدث على النت، نحفظها ونعرض زرار "حدّث" ----------
 // الموبايل على نت ضعيف بيفتح النسخة المحفوظة (الملف كبير)، فمن غير ده الناس كانت بتفضل على نسخة قديمة
-const BUILD = "20261229154804";
+const BUILD = "20261229160204";
 let updLast = 0;
 async function checkUpdate(auto) {
   if (Date.now() - updLast < 6e5 || !("caches" in window)) return; updLast = Date.now();

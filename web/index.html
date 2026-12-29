@@ -2351,6 +2351,7 @@ aEl.addEventListener("progress", () => { aProg = Date.now(); });
 function bgArm(n) { const k = aEl._tok = (aEl._tok || 0) + 1, tok = aTok; aEl._got = false; if (!n) aProg = 0;
   const more = !aEl._bgLocal && (aEl._bgbi || 0) + 1 < bgSrcs(reciter(), bgSur).length;
   setTimeout(() => { if (aEl._tok !== k || tok !== aTok || !aOn || !aEl._bg || aEl._got) return;
+    if (aEl.paused) { audioStop(true); return; } // مكالمة جت وهو لسه بيبدأ
     if (aEl._bgLocal) { aEl.play().catch(() => {}); return; }
     if ((n || 0) < 5 && Date.now() - aProg < 6000) { toast(LW("النت بطيء شوية، التلاوة بتتجهّز…", "Slow connection, the recitation is getting ready…")); bgArm((n || 0) + 1); return; }
     aEl.dispatchEvent(new Event("error")); }, more ? 8000 : 15000); }
@@ -2389,7 +2390,7 @@ let kaT = null;
 function keepOn(title, by) { clearTimeout(kaT); by = by || recName(); try { const k = KA(); if (!k || kaLast === title + by) return; kaLast = title + by; k.start({ title: title || "طُوبَى", text: `بصوت ${by} 🎧` }).catch(() => {}); } catch (e) {} }
 // النسخة الجديدة من التطبيق بتفضل ماسكة التشغيل شوية وهو واقف (pause)، عشان زرار العربية أو السماعة يكمّل
 function keepOff(soft) { clearTimeout(kaT); const k = KA(); if (!k) return;
-  if (soft && typeof k.pause !== "function") { kaT = setTimeout(() => { if (!aOn) keepOff(); }, 120000); return; }
+  if (soft && typeof k.pause !== "function") { kaT = setTimeout(() => { if (!aOn) keepOff(); }, 1800000); return; }
   kaLast = ""; try { (typeof k.pause === "function" ? k.pause() : k.stop()).catch(() => {}); } catch (e) {} }
 // الشاشة متقفلش طول ما القرآن شغال (بنت أو من غير نت)
 let wakeL = null;
@@ -2433,11 +2434,11 @@ function aMark() {
   if (el){ el.classList.add("play"); const r = el.getBoundingClientRect(); if (r.top < 90 || r.bottom > innerHeight - 170) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
 }
 // كل تشغيل أو إيقاف ليه رقم: لو دوست كذا مرة ورا بعض، آخر واحدة بس هي اللي بتكمّل
-let aTok = 0, aLoad = 0, aT0 = 0;
+let aTok = 0, aLoad = 0, aT0 = 0, aHeld = false; // aHeld = الموبايل هو اللي موقّفه (مكالمة مثلًا) والملف لسه جاهز
 function aUi(st) { // "load" بيتجهّز، "on" شغال، "off" واقف
   const on = st !== "off", b = $("#mPlay"), ic = $("#mPlayIc"); aLoad = st === "load" ? Date.now() : 0; if (aLoad) aT0 = aLoad;
   b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-busy", String(st === "load")); b.setAttribute("aria-label", st === "load" ? "التلاوة بتتجهّز" : on ? "وقّف" : "اسمع");
-  ic.classList.toggle("spin", st === "load"); if (on) aAsk = false; ic.innerHTML = st === "load" ? '<path d="M12 4a8 8 0 1 0 8 8"/>' : on ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>';
+  ic.classList.toggle("spin", st === "load"); if (on) aAsk = aHeld = false; ic.innerHTML = st === "load" ? '<path d="M12 4a8 8 0 1 0 8 8"/>' : on ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>';
   if ("mediaSession" in navigator) try { navigator.mediaSession.playbackState = on ? "playing" : "paused"; } catch (e) {}
 }
 async function audioGo(g) {
@@ -2491,7 +2492,8 @@ function audioStop(soft) { // soft = الموبايل هو اللي وقّفه (
   aTok++; wakeOff(); keepOff(soft === true);
   if (aOn && aEl._bg && bgSur >= 0) { bgPos = { s: bgSur, t: aEl._at || 0 }; bgSave(); } // لو مكانش شغال، نسيب المكان المحفوظ زي ما هو
   if (aG >= 0) aResume = aG;
-  aOn = false; try { aEl.pause(); } catch (e) {} aEl._unlock = false; aG = -1; aMark(); aUi("off");
+  // مكالمة: الموبايل وقّف الصوت وهيرجّعه لوحده لما تخلص. لو نادينا pause() هنا الآيفون بيلغي الرجوع ده، والسواق يضطر يمسك الموبايل
+  aHeld = soft === true && aEl.paused; aOn = false; if (!aHeld) try { aEl.pause(); } catch (e) {} aEl._unlock = false; aG = -1; aMark(); aUi("off");
 }
 $("#mPlay").addEventListener("click", () => {
   if (aOn && aLoad && Date.now() - aLoad < 8000) { toast(LW("التلاوة بتتجهّز، ثواني وتبدأ…", "Getting the recitation ready, just a moment…")); return; } // دوسة زيادة وهي لسه بتتجهّز: منبدأش من الأول
@@ -2603,6 +2605,8 @@ function msPos() { try { const e = mWho === "z" ? zEl : aEl; if (navigator.media
 aEl.addEventListener("seeked", () => { if (aOn && !aEl._unlock) msPos(); });
 // ▶ من العربية أو السماعة: يكمّل من آخر مكان، أيًا كانت الشاشة المفتوحة
 function aContinue() {
+  if (aHeld && !aEl.error && !aEl.ended && aEl.readyState >= 1 && (aEl._bg ? (aEl._key || "").startsWith(reciter() + ":") : aEl._rec === reciter())) { // بعد مكالمة: نفس الملف لسه جاهز، يكمّل في لحظتها
+    const tok = aTok; aEl.play().catch(() => { if (tok === aTok && !aOn) { aHeld = false; aContinue(); } }); return; }
   if (bgOn() && bgPos.s >= 0) return bgPlay(bgPos.s, bgPos.t);
   if (aResume >= 0) return audioPlay(aResume);
   const lr = store.get("lastRead", null); audioPlay(lr && lr.s >= 0 ? MBASE[lr.s] + (lr.a || 0) : 0);
@@ -3904,7 +3908,7 @@ $("#tour").addEventListener("touchend", (e) => { if (tsX === null) return; const
 
 // ---------- التحديث: لو فيه نسخة أحدث على النت، نحفظها ونعرض زرار "حدّث" ----------
 // الموبايل على نت ضعيف بيفتح النسخة المحفوظة (الملف كبير)، فمن غير ده الناس كانت بتفضل على نسخة قديمة
-const BUILD = "20261229160308";
+const BUILD = "20261229222024";
 let updLast = 0;
 async function checkUpdate(auto) {
   if (Date.now() - updLast < 6e5 || !("caches" in window)) return; updLast = Date.now();

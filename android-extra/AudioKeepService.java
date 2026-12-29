@@ -33,7 +33,7 @@ public class AudioKeepService extends Service {
     static boolean wantPaused;       // اتوقفت قبل ما الخدمة تلحق تبدأ
     private static final String CH = "tuba_quran";
     private static final int ID = 7;
-    static final long IDLE_MS = 10 * 60 * 1000L; // واقفة مؤقتًا: نستنى ١٠ دقايق عشان زرار العربية يكمّل، وبعدها نقفل
+    static final long IDLE_MS = 30 * 60 * 1000L; // واقفة مؤقتًا (أو في مكالمة): نستنى ٣٠ دقيقة عشان ترجع لوحدها أو زرار العربية يكمّل، وبعدها نقفل
 
     private PowerManager.WakeLock wl;
     private WifiManager.WifiLock wf;

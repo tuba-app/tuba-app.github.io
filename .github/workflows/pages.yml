@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,10 +23,33 @@ jobs:
           node-version: 20
       - run: node build.mjs
       - uses: actions/configure-pages@v5
+      # GitHub ساعات بيتأخر لحد ما يشوف الملفات اللي لسه مرفوعة، فالنشر كان بيقع والتعديل مايوصلش للناس.
+      # فبنستنى شوية، ولو وقع بنعيد لوحدنا مرتين. والاسم فيه رقم المحاولة عشان Re-run مايلاقيش ملفين بنفس الاسم.
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist
-      - id: deployment
+      - run: sleep 10
+      - id: deploy1
+        continue-on-error: true
         uses: actions/deploy-pages@v4
         with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+          timeout: 1800000
+      - if: steps.deploy1.outcome == 'failure'
+        run: sleep 30
+      - id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+          timeout: 1800000
+      - if: steps.deploy2.outcome == 'failure'
+        run: sleep 60
+      - id: deploy3
+        if: steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
           timeout: 1800000

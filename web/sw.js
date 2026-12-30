@@ -19,6 +19,8 @@ async function ranged(hit, req) {
   b = Math.min(b, n - 1); if (a > b) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${n}` } });
   return new Response(buf.slice(a, b + 1), { status: 206, headers: { "Content-Type": hit.headers.get("Content-Type") || "audio/mpeg", "Content-Range": `bytes ${a}-${b}/${n}`, "Content-Length": String(b - a + 1), "Accept-Ranges": "bytes" } });
 }
+// ندوّر في كاش التطبيق بس: caches.match بتفتح كاش التلاوات كمان، وده بيأخّر فتح التطبيق على الأيفون لو المتنزّل كتير
+const inApp = (q, o) => caches.open(CACHE).then((c) => c.match(q, o));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
@@ -37,14 +39,14 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin && !isFont) return;
   if (isFont) {
     // الخطوط مش بتتغير: من الكاش الأول
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+    e.respondWith(inApp(e.request).then((hit) => hit || fetch(e.request).then((res) => {
       if (res && (res.ok || res.type === "opaque")) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;
     })));
     return;
   }
   // ملفات التطبيق: من النت الأول عشان التعديلات توصل على طول. ولو النت فاصل أو بطيء (أكتر من ٢٫٥ ثانية) نفتح من الكاش، والنسخة الجديدة تتحفظ في الخلفية للمرة الجاية
-  const fromCache = () => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html"));
+  const fromCache = () => inApp(e.request, { ignoreSearch: true }).then((hit) => hit || inApp("index.html"));
   const net = fetch(e.request, { cache: "no-cache" }).then((res) => {
     if (res && res.ok) { const copy = res.clone(); return caches.open(CACHE).then((c) => c.put(e.request, copy)).then(() => res); }
     return res;

@@ -6,10 +6,12 @@ const MUSHAF = "tuba-mushaf";
 const AUDIO = "tuba-audio";
 // السور اللي لسه بتتنزّل: الحتت اللي وصلت منها، عشان التنزيل يكمّل من مكانه
 const PARTS = "tuba-part";
+// صوت الأذان: بيتنزّل مرة واحدة ويفضل على الجهاز (لو الملف اتغيّر، اسمه بيتغيّر)
+const ADHAN = "tuba-adhan";
 const CORE = ["./", "index.html", "config.js", "azkar.js", "amiri-quran.woff2", "font-scheherazade.woff2", "font-naskh.woff2", "manifest.json", "icon.svg", "icon-192.png", "icon-512.png", "quiz-data.json"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== MUSHAF && k !== AUDIO && k !== PARTS).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== MUSHAF && k !== AUDIO && k !== PARTS && k !== ADHAN).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // الأيفون بيطلب الصوت حتة حتة (Range)، فبنرجّعله الحتة اللي طلبها من الملف المحفوظ
 async function ranged(hit, req) {
@@ -19,6 +21,8 @@ async function ranged(hit, req) {
   b = Math.min(b, n - 1); if (a > b) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${n}` } });
   return new Response(buf.slice(a, b + 1), { status: 206, headers: { "Content-Type": hit.headers.get("Content-Type") || "audio/mpeg", "Content-Range": `bytes ${a}-${b}/${n}`, "Content-Length": String(b - a + 1), "Accept-Ranges": "bytes" } });
 }
+// ندوّر في كاش التطبيق بس: caches.match بتفتح كاش التلاوات كمان، وده بيأخّر فتح التطبيق على الأيفون لو المتنزّل كتير
+const inApp = (q, o) => caches.open(CACHE).then((c) => c.match(q, o));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
@@ -26,6 +30,14 @@ self.addEventListener("fetch", (e) => {
   if (url.hostname.includes("youtube") || url.hostname.includes("ytimg")) return; // الفيديو دايمًا من يوتيوب
   if (url.origin === location.origin && url.pathname.includes("/mushaf/")) {
     e.respondWith(caches.open(MUSHAF).then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => { if (res && res.ok) c.put(e.request, res.clone()); return res; }))));
+    return;
+  }
+  if (url.origin === location.origin && url.pathname.includes("/adhan/")) {
+    e.respondWith(caches.open(ADHAN).then((c) => c.match(url.href, { ignoreVary: true }).then(async (hit) => {
+      if (hit) return ranged(hit, e.request);
+      const res = await fetch(url.href); if (!res.ok) return res; // الملف كامل، مش الحتة اللي المشغّل طلبها بس
+      await c.put(url.href, res.clone()).catch(() => {}); return ranged(res, e.request);
+    })));
     return;
   }
   if (url.hostname === "cdn.islamic.network" || url.hostname === "everyayah.com" || url.hostname === "archive.org" || url.hostname.endsWith(".mp3quran.net")) {
@@ -37,14 +49,14 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin && !isFont) return;
   if (isFont) {
     // الخطوط مش بتتغير: من الكاش الأول
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+    e.respondWith(inApp(e.request).then((hit) => hit || fetch(e.request).then((res) => {
       if (res && (res.ok || res.type === "opaque")) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;
     })));
     return;
   }
   // ملفات التطبيق: من النت الأول عشان التعديلات توصل على طول. ولو النت فاصل أو بطيء (أكتر من ٢٫٥ ثانية) نفتح من الكاش، والنسخة الجديدة تتحفظ في الخلفية للمرة الجاية
-  const fromCache = () => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html"));
+  const fromCache = () => inApp(e.request, { ignoreSearch: true }).then((hit) => hit || inApp("index.html"));
   const net = fetch(e.request, { cache: "no-cache" }).then((res) => {
     if (res && res.ok) { const copy = res.clone(); return caches.open(CACHE).then((c) => c.put(e.request, copy)).then(() => res); }
     return res;

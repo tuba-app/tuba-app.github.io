@@ -6,10 +6,12 @@ const MUSHAF = "tuba-mushaf";
 const AUDIO = "tuba-audio";
 // السور اللي لسه بتتنزّل: الحتت اللي وصلت منها، عشان التنزيل يكمّل من مكانه
 const PARTS = "tuba-part";
+// صوت الأذان: بيتنزّل مرة واحدة ويفضل على الجهاز (لو الملف اتغيّر، اسمه بيتغيّر)
+const ADHAN = "tuba-adhan";
 const CORE = ["./", "index.html", "config.js", "azkar.js", "amiri-quran.woff2", "font-scheherazade.woff2", "font-naskh.woff2", "manifest.json", "icon.svg", "icon-192.png", "icon-512.png", "quiz-data.json"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== MUSHAF && k !== AUDIO && k !== PARTS).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== MUSHAF && k !== AUDIO && k !== PARTS && k !== ADHAN).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // الأيفون بيطلب الصوت حتة حتة (Range)، فبنرجّعله الحتة اللي طلبها من الملف المحفوظ
 async function ranged(hit, req) {
@@ -28,6 +30,14 @@ self.addEventListener("fetch", (e) => {
   if (url.hostname.includes("youtube") || url.hostname.includes("ytimg")) return; // الفيديو دايمًا من يوتيوب
   if (url.origin === location.origin && url.pathname.includes("/mushaf/")) {
     e.respondWith(caches.open(MUSHAF).then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => { if (res && res.ok) c.put(e.request, res.clone()); return res; }))));
+    return;
+  }
+  if (url.origin === location.origin && url.pathname.includes("/adhan/")) {
+    e.respondWith(caches.open(ADHAN).then((c) => c.match(url.href, { ignoreVary: true }).then(async (hit) => {
+      if (hit) return ranged(hit, e.request);
+      const res = await fetch(url.href); if (!res.ok) return res; // الملف كامل، مش الحتة اللي المشغّل طلبها بس
+      await c.put(url.href, res.clone()).catch(() => {}); return ranged(res, e.request);
+    })));
     return;
   }
   if (url.hostname === "cdn.islamic.network" || url.hostname === "everyayah.com" || url.hostname === "archive.org" || url.hostname.endsWith(".mp3quran.net")) {
